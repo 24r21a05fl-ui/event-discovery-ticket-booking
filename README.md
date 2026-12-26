@@ -5,7 +5,15 @@
 
 
 \## Project Overview
+## Live Demo
 
+- **Frontend:** https://heartfelt-melomakarona-addfe1.netlify.app
+- **Backend API:** https://event-discovery-ticket-booking.onrender.com
+- **API Documentation:** https://event-discovery-ticket-booking.onrender.com/docs
+
+## GitHub Repository
+
+https://github.com/24r21a05fl-ui/event-discovery-ticket-booking
 Event Discovery and Ticket Booking is a full-stack application that allows users to discover events, search and filter events, and book tickets. Organizers can create events and view booking details.
 
 
