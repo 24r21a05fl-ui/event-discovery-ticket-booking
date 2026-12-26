@@ -275,6 +275,18 @@ This project is licensed under the MIT License.
 \## Author
 
 Developed as a Full Stack Developer Internship Assessment Project.
+## Application Screenshots
 
+### Explore Events
+![Explore Events](screenshots/explore%20events.png)
+
+### My Bookings
+![My Bookings](screenshots/my%20bookings.png)
+
+### Organizer Dashboard
+![Organizer Dashboard](screenshots/organizer%201.png)
+
+### Ticket Availability Validation
+![Ticket Availability](screenshots/tickets%20unsufficient%201.png)
 
 
