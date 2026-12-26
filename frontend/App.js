@@ -13,7 +13,7 @@ import {
   Platform,
 } from "react-native";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = "https://event-discovery-ticket-booking.onrender.com";
 const USER_ID = 1;
 
 export default function App() {
@@ -128,19 +128,30 @@ const fetchEvents = async () => {
   }, []);
 
   // Book a ticket
-  const handleBooking = async (event) => {
+  
+const handleBooking = async (event) => {
   if (bookingLoading) return;
-
-  if (event.id !== 2) {
-    showMessage(
-      "Booking unavailable",
-      "Booking is currently configured for Tech Meetup 2027."
-    );
-    return;
-  }
 
   try {
     setBookingLoading(true);
+
+    const ticketResponse = await fetch(
+      `${API_URL}/ticket-types`
+    );
+
+    if (!ticketResponse.ok) {
+      throw new Error("Could not load ticket types");
+    }
+
+    const ticketTypes = await ticketResponse.json();
+
+    const ticket = ticketTypes.find(
+      (item) => item.event_id === event.id
+    );
+
+    if (!ticket) {
+      throw new Error("No tickets available for this event");
+    }
 
     const response = await fetch(`${API_URL}/bookings`, {
       method: "POST",
@@ -149,7 +160,7 @@ const fetchEvents = async () => {
       },
       body: JSON.stringify({
         user_id: USER_ID,
-        ticket_type_id: 1,
+        ticket_type_id: ticket.id,
         quantity: 1,
       }),
     });
@@ -167,12 +178,14 @@ const fetchEvents = async () => {
 
     await fetchEvents();
     await fetchBookings();
+
   } catch (error) {
     showMessage("Booking Error", error.message);
   } finally {
     setBookingLoading(false);
   }
 };
+
 
   // Create event
   const createEvent = async () => {
