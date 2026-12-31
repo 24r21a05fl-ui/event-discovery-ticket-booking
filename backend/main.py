@@ -3,17 +3,21 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from datetime import datetime
+import uuid
 
 from database import engine, Base, get_db
 import models
 import schemas
 
+
 Base.metadata.create_all(bind=engine)
+
 
 app = FastAPI(
     title="Event Discovery and Ticket Booking",
     version="1.0"
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -24,6 +28,7 @@ app.add_middleware(
 )
 
 
+# Home
 @app.get("/")
 def home():
     return {
@@ -32,20 +37,19 @@ def home():
     }
 
 
+# Health check
 @app.get("/health")
 def health():
     return {"status": "healthy"}
 
 
-# Get all events with optional filters
+# Get all events with optional category and city filters
 @app.get("/events")
 def get_events(
     category: str = None,
     city: str = None,
     db: Session = Depends(get_db)
 ):
-    print("CITY FILTER:", city)
-
     query = db.query(models.Event)
 
     if category:
@@ -62,9 +66,14 @@ def get_events(
         )
 
     return query.all()
+
+
 # Get one event by ID
 @app.get("/events/{event_id}")
-def get_event(event_id: int, db: Session = Depends(get_db)):
+def get_event(
+    event_id: int,
+    db: Session = Depends(get_db)
+):
     event = db.query(models.Event).filter(
         models.Event.id == event_id
     ).first()
@@ -79,7 +88,6 @@ def get_event(event_id: int, db: Session = Depends(get_db)):
 
 
 # Create a new event
-
 @app.post("/events")
 def create_event(
     event: schemas.EventCreate,
@@ -97,50 +105,62 @@ def create_event(
             detail="Invalid price or ticket capacity"
         )
 
-    venue = models.Venue(
-        name=event.venue_name,
-        city=event.city
-    )
+    try:
+        venue = models.Venue(
+            name=event.venue_name,
+            city=event.city
+        )
 
-    db.add(venue)
-    db.flush()
+        db.add(venue)
+        db.flush()
 
-    new_event = models.Event(
-        title=event.title,
-        description=event.description,
-        category=event.category,
-        event_date=event.event_date,
-        price=event.price,
-        capacity=event.capacity,
-        available_tickets=event.capacity,
-        venue_id=venue.id
-    )
+        new_event = models.Event(
+            title=event.title,
+            description=event.description,
+            category=event.category,
+            event_date=event.event_date,
+            price=event.price,
+            capacity=event.capacity,
+            available_tickets=event.capacity,
+            venue_id=venue.id,
+            status="active"
+        )
 
-    db.add(new_event)
-    db.flush()
+        db.add(new_event)
+        db.flush()
 
-    ticket_type = models.TicketType(
-        name="General Admission",
-        price=event.price,
-        capacity=event.capacity,
-        available_quantity=event.capacity,
-        event_id=new_event.id
-    )
+        ticket_type = models.TicketType(
+            name="General Admission",
+            price=event.price,
+            capacity=event.capacity,
+            available_quantity=event.capacity,
+            event_id=new_event.id
+        )
 
-    db.add(ticket_type)
-    db.commit()
-    db.refresh(new_event)
+        db.add(ticket_type)
+        db.commit()
+        db.refresh(new_event)
 
-    return new_event
+        return new_event
 
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Event creation failed. Please try again."
+        )
+
+
+# Database status
 @app.get("/database-status")
 def database_status():
     return {
         "message": "Database connected successfully",
         "tables": list(Base.metadata.tables.keys())
     }
-import uuid
 
+
+# Create a booking
 @app.post("/bookings")
 def create_booking(
     booking: schemas.BookingCreate,
@@ -172,7 +192,30 @@ def create_booking(
             detail="User not found"
         )
 
+    event = db.query(models.Event).filter(
+        models.Event.id == ticket.event_id
+    ).first()
+
+    if not event:
+        raise HTTPException(
+            status_code=404,
+            detail="Event not found"
+        )
+
+    if (event.status or "active").lower() != "active":
+        raise HTTPException(
+            status_code=400,
+            detail="This event is cancelled or inactive"
+        )
+
+    if event.event_date <= datetime.now():
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot book tickets for past events"
+        )
+
     try:
+        # Atomically reduce available tickets to prevent overselling
         updated = db.query(models.TicketType).filter(
             models.TicketType.id == booking.ticket_type_id,
             models.TicketType.available_quantity >= booking.quantity
@@ -190,17 +233,12 @@ def create_booking(
                 detail="Not enough tickets available"
             )
 
-        # Refresh ticket availability
         db.refresh(ticket)
 
         # Update event availability
-        event = db.query(models.Event).filter(
-            models.Event.id == ticket.event_id
-        ).first()
+        event.available_tickets = ticket.available_quantity
 
-        if event:
-            event.available_tickets = ticket.available_quantity
-
+        # Create booking
         new_booking = models.Booking(
             booking_reference="EVT-" + uuid.uuid4().hex[:8].upper(),
             user_id=booking.user_id,
@@ -210,6 +248,7 @@ def create_booking(
         db.add(new_booking)
         db.flush()
 
+        # Create booking item
         booking_item = models.BookingItem(
             booking_id=new_booking.id,
             ticket_type_id=booking.ticket_type_id,
@@ -238,6 +277,9 @@ def create_booking(
             status_code=500,
             detail="Booking failed. Please try again."
         )
+
+
+# Register a user
 @app.post("/users")
 def create_user(
     user: schemas.UserCreate,
@@ -268,9 +310,17 @@ def create_user(
         "user_id": new_user.id,
         "name": new_user.name
     }
+
+
+# Get ticket types
 @app.get("/ticket-types")
-def get_ticket_types(db: Session = Depends(get_db)):
+def get_ticket_types(
+    db: Session = Depends(get_db)
+):
     return db.query(models.TicketType).all()
+
+
+# Get a user's booking history
 @app.get("/users/{user_id}/bookings")
 def get_user_bookings(
     user_id: int,
@@ -291,6 +341,9 @@ def get_user_bookings(
     ).all()
 
     return bookings
+
+
+# Get bookings for an event
 @app.get("/events/{event_id}/bookings")
 def get_event_bookings(
     event_id: int,
@@ -310,7 +363,9 @@ def get_event_bookings(
         models.TicketType.event_id == event_id
     ).all()
 
-    ticket_type_ids = [ticket.id for ticket in ticket_types]
+    ticket_type_ids = [
+        ticket.id for ticket in ticket_types
+    ]
 
     bookings = db.query(models.BookingItem).filter(
         models.BookingItem.ticket_type_id.in_(ticket_type_ids)
@@ -327,4 +382,3 @@ def get_event_bookings(
         }
         for item in bookings
     ]
-    

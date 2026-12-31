@@ -36,6 +36,7 @@ class Event(Base):
     price = Column(Float, nullable=False)
     capacity = Column(Integer, nullable=False)
     available_tickets = Column(Integer, nullable=False)
+    status = Column(String(30), default="active", nullable=False)
     venue_id = Column(Integer, ForeignKey("venues.id"))
 
     venue = relationship("Venue")
